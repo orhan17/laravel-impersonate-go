@@ -178,6 +178,10 @@ The package's own tests run with `go test -race ./...`.
 - **Blade directives:** Laravel Go views are Go templates, and packages can't add template functions, so pass `IsImpersonating`, `CanImpersonate` and `CanBeImpersonated` to your views instead of `@impersonating`, `@canImpersonate` and `@canBeImpersonated`.
 - **Not ported:** the `laravel-impersonate:leave_redirect_to` session override, the custom `SessionGuard` with `quietLogin` and `quietLogout` (`auth.Login` switches users without events here), and `findUserById` (use your `auth.Users` or `model.Find`).
 
+## Contributing
+
+Contributions are welcome, from bug reports to the features of the Laravel package that aren't ported yet. If you use the package and miss something, open an issue or send a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the checks.
+
 ## License
 
 MIT. See [LICENSE.md](LICENSE.md).
