@@ -1,0 +1,99 @@
+// Package impersonate is a port of lab404/laravel-impersonate to Laravel Go:
+// it lets a signed-in user, such as an administrator, sign in as another user
+// and later switch back, remembering the original user in the session.
+package impersonate
+
+import (
+	"context"
+	"errors"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/auth"
+)
+
+// Config is the package's settings.
+type Config struct {
+	// SessionKey is the session key that holds the impersonation, with the
+	// impersonator's ID. IMPERSONATE_SESSION_KEY sets it, and it is
+	// "impersonated_by" unless set.
+	SessionKey string
+	// TakeRedirectTo is where the take route sends the browser after an
+	// impersonation starts: a path, a route name, or "back" for the
+	// previous page. IMPERSONATE_TAKE_REDIRECT_TO sets it, and it is "/"
+	// unless set.
+	TakeRedirectTo string
+	// LeaveRedirectTo is where the leave route sends the browser after an
+	// impersonation ends, in the same forms as TakeRedirectTo.
+	// IMPERSONATE_LEAVE_REDIRECT_TO sets it, and it is "/" unless set.
+	LeaveRedirectTo string
+}
+
+// UserFinder finds a user by ID. auth.ModelUsers and the application's own
+// auth.Users implement it.
+type UserFinder[U any] interface {
+	Find(ctx context.Context, id string) (*U, error)
+}
+
+// Impersonate is the package. Install it with laravel.Options.Packages. The
+// type parameter is the application's user model, the one auth.Session logs
+// in.
+type Impersonate[U any] struct {
+	configure []func(cfg *Config)
+	cfg       Config
+	users     UserFinder[U]
+}
+
+// New returns the package. Each configure function changes the settings that
+// the package read from the environment.
+func New[U any](configure ...func(cfg *Config)) *Impersonate[U] {
+	return &Impersonate[U]{configure: configure, users: auth.ModelUsers[U]{}}
+}
+
+// WithUsers makes the package find users with users, such as the auth.Users
+// type that the application registers in laravel.Options.Users, so a user it
+// hides (like a suspended account) can't be impersonated and a hidden
+// impersonator can't switch back. Without it, the package finds users with
+// model.Find.
+func (i *Impersonate[U]) WithUsers(users UserFinder[U]) *Impersonate[U] {
+	i.users = users
+
+	return i
+}
+
+// Register installs the package in an application.
+func (i *Impersonate[U]) Register(app *laravel.Registrar) error {
+	env := app.Env()
+	cfg := Config{
+		SessionKey:      env.String("IMPERSONATE_SESSION_KEY", "impersonated_by"),
+		TakeRedirectTo:  env.String("IMPERSONATE_TAKE_REDIRECT_TO", "/"),
+		LeaveRedirectTo: env.String("IMPERSONATE_LEAVE_REDIRECT_TO", "/"),
+	}
+	for _, change := range i.configure {
+		change(&cfg)
+	}
+	if cfg.SessionKey == "" {
+		return errors.New("impersonate: the session key is empty: set IMPERSONATE_SESSION_KEY or leave it unset for \"impersonated_by\"")
+	}
+	i.cfg = cfg
+
+	app.Services(i)
+
+	return nil
+}
+
+// Config returns the settings the package started with.
+func (i *Impersonate[U]) Config() Config {
+	return i.cfg
+}
+
+func from[U any](ctx context.Context) *Impersonate[U] {
+	return laravel.ServicesOf[*Impersonate[U]](ctx)
+}
+
+// settingsOf returns the package's settings for code that doesn't name the
+// user type, such as the Protect middleware.
+func settingsOf(ctx context.Context) Config {
+	return laravel.ServicesOf[interface{ Config() Config }](ctx).Config()
+}
+
+var _ laravel.Package = (*Impersonate[struct{}])(nil)
