@@ -9,6 +9,7 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
+	"go.laravel.com/web"
 )
 
 // Config is the package's settings.
@@ -90,10 +91,38 @@ func from[U any](ctx context.Context) *Impersonate[U] {
 	return laravel.ServicesOf[*Impersonate[U]](ctx)
 }
 
+// service is the package for code that doesn't name the user type, such as
+// the Protect middleware.
+type service interface {
+	Config() Config
+	passwordChanged(r *web.Request, s state) (string, bool)
+}
+
+func serviceOf(ctx context.Context) service {
+	return laravel.ServicesOf[service](ctx)
+}
+
 // settingsOf returns the package's settings for code that doesn't name the
-// user type, such as the Protect middleware.
+// user type.
 func settingsOf(ctx context.Context) Config {
-	return laravel.ServicesOf[interface{ Config() Config }](ctx).Config()
+	return serviceOf(ctx).Config()
+}
+
+// passwordChanged reports whether the signed-in user is the one s
+// impersonates and their password hash changed since s signed it, and
+// returns the new hash's signature. A state without a signature, from an
+// older version, never changed.
+func (i *Impersonate[U]) passwordChanged(r *web.Request, s state) (string, bool) {
+	if s.Password == "" || s.Impersonated != auth.ID(r) {
+		return "", false
+	}
+	user := auth.User[U](r)
+	if user == nil || fingerprintMatches(r, user, s.Password) {
+		return "", false
+	}
+	password, err := fingerprintOf(r, user)
+
+	return password, err == nil
 }
 
 var _ laravel.Package = (*Impersonate[struct{}])(nil)

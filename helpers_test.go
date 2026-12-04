@@ -157,6 +157,37 @@ func newAppWith(t testing.TB, pkg *impersonate.Impersonate[User], with ...larave
 					route.Get("/session/{key}", func(r *web.Request) *web.Response {
 						return web.Text(fmt.Sprint(r.Session().Has(r.PathValue("key"))))
 					})
+					route.Get("/password", func(r *web.Request) *web.Response {
+						if err := auth.UpdatePassword(r, "new password"); err != nil {
+							return web.Fail(err)
+						}
+
+						return web.Text("changed")
+					})
+					route.Get("/regenerate", func(r *web.Request) *web.Response {
+						r.Session().Regenerate()
+
+						return web.Text("regenerated")
+					})
+					// legacy drops what v0.1.0 didn't store from the
+					// impersonation.
+					route.Get("/legacy", func(r *web.Request) *web.Response {
+						s, _ := r.Session().Value[map[string]any]("impersonated_by")
+						delete(s, "password")
+						r.Session().Put("impersonated_by", s)
+
+						return web.Text("legacy")
+					})
+					route.Get("/take-nil", func(r *web.Request) *web.Response {
+						if err := impersonate.Take[User](r, nil); err != nil {
+							return web.Fail(err)
+						}
+
+						return web.Text("taken")
+					})
+					route.Get("/can-nil", func(r *web.Request) *web.Response {
+						return web.Text(fmt.Sprint(impersonate.CanBeImpersonated[User](r, nil)))
+					})
 					route.Middleware(impersonate.Protect{}).Get("/billing", me)
 					impersonate.Routes[User](route)
 				})

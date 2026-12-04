@@ -73,23 +73,46 @@ type state struct {
 	Impersonator string `json:"impersonator"`
 	// Impersonated is the ID of the user they signed in as.
 	Impersonated string `json:"impersonated"`
-	// Session is the session's ID right after the take. auth.Login gives
-	// the session a new ID, so any later login ends the impersonation, as
-	// the Laravel package's Login listener does.
+	// Session is the session's ID right after the take, or after the
+	// impersonated user's password last changed. auth.Login gives the
+	// session a new ID, so a later login ends the impersonation, as the
+	// Laravel package's Login listener does.
 	Session string `json:"session"`
 	// Fingerprint signs the impersonator's password hash, so a password
 	// change ends their way back, as it ends their other sessions.
 	Fingerprint string `json:"fingerprint"`
+	// Password signs the impersonated user's password hash.
+	// auth.UpdatePassword gives the session a new ID too, but changes the
+	// hash, which tells it from a later login.
+	Password string `json:"password"`
 }
 
 // current returns the request's impersonation, if there is one and it is
-// still the one this session started.
+// still the one this session started. It forgets one that a later login
+// ended.
 func current(r *web.Request) (state, bool) {
 	if !r.HasSession() {
 		return state{}, false
 	}
-	s, ok := r.Session().Value[state](settingsOf(r).SessionKey)
-	if !ok || s.Session != r.Session().ID() || s.Impersonated != auth.ID(r) {
+	svc := serviceOf(r)
+	key := svc.Config().SessionKey
+	s, ok := r.Session().Value[state](key)
+	if !ok {
+		return state{}, false
+	}
+	if id := r.Session().ID(); s.Session != id {
+		// The session has a new ID: the impersonated user's password
+		// changed, or someone logged in.
+		password, changed := svc.passwordChanged(r, s)
+		if !changed {
+			r.Session().Forget(key)
+
+			return state{}, false
+		}
+		s.Session, s.Password = id, password
+		r.Session().Put(key, s)
+	}
+	if s.Impersonated != auth.ID(r) {
 		return state{}, false
 	}
 
@@ -129,13 +152,13 @@ func CanImpersonate[U any](r *web.Request) bool {
 }
 
 // CanBeImpersonated reports whether the signed-in user may impersonate user:
-// someone is signed in, user isn't them, and user may be impersonated. Like
-// the Laravel package's helper, it doesn't ask the signed-in user's
-// CanImpersonate; use CanImpersonate for that.
+// someone is signed in, user isn't nil or them, and user may be
+// impersonated. Like the Laravel package's helper, it doesn't ask the
+// signed-in user's CanImpersonate; use CanImpersonate for that.
 func CanBeImpersonated[U any](r *web.Request, user *U) bool {
 	id := auth.ID(r)
 
-	return id != "" && id != idOf(user) && canBeImpersonated(user)
+	return id != "" && user != nil && id != idOf(user) && canBeImpersonated(user)
 }
 
 // Take signs the browser in as target and remembers the signed-in user in
@@ -147,8 +170,8 @@ func CanBeImpersonated[U any](r *web.Request, user *U) bool {
 //
 // Take refuses with a 403 error a guest, a user already impersonating, the
 // user themselves, and users that the Impersonator and Impersonatable
-// methods rule out. It then dispatches TakeImpersonation, and returns a
-// listener's error after the impersonation started.
+// methods rule out, and a nil target. It then dispatches TakeImpersonation,
+// and returns a listener's error after the impersonation started.
 func Take[U any](r *web.Request, target *U) error {
 	impersonator, err := impersonatorOf[U](r)
 	if err != nil {
@@ -176,6 +199,9 @@ func impersonatorOf[U any](r *web.Request) (*U, error) {
 }
 
 func take[U any](r *web.Request, impersonator, target *U) error {
+	if target == nil {
+		return ErrCannotBeImpersonated
+	}
 	if idOf(target) == idOf(impersonator) {
 		return ErrSelf
 	}
@@ -183,6 +209,10 @@ func take[U any](r *web.Request, impersonator, target *U) error {
 		return ErrCannotBeImpersonated
 	}
 	fingerprint, err := fingerprintOf(r, impersonator)
+	if err != nil {
+		return err
+	}
+	password, err := fingerprintOf(r, target)
 	if err != nil {
 		return err
 	}
@@ -195,6 +225,7 @@ func take[U any](r *web.Request, impersonator, target *U) error {
 		Impersonated: idOf(target),
 		Session:      r.Session().ID(),
 		Fingerprint:  fingerprint,
+		Password:     password,
 	})
 
 	return event.Dispatch(r, TakeImpersonation[U]{Impersonator: impersonator, Impersonated: target})

@@ -32,7 +32,7 @@ If you register your own `auth.Users` in `laravel.Options.Users`, pass it to the
 impersonate.New[models.User]().WithUsers(models.Users{})
 ```
 
-Without it, the package finds users with `model.Find`.
+Without it, the package finds users with `model.Find`. The package can't see what you registered in `laravel.Options.Users`, so it can't warn you when they differ. If they do, an administrator can take a user your `auth.Users` hides, and on the next request `auth.Session` doesn't find that user and signs the whole browser out.
 
 ## Usage
 
@@ -84,7 +84,7 @@ func StopImpersonating(r *web.Request) *web.Response {
 }
 ```
 
-`Take` refuses with a `403` error a user who is already impersonating, the user themselves, and the users your model's methods rule out. `Leave` returns `impersonate.ErrNotImpersonating` when there is nothing to leave.
+`Take` refuses with a `403` error a user who is already impersonating, the user themselves, a `nil` target, and the users your model's methods rule out. `Leave` returns `impersonate.ErrNotImpersonating` when there is nothing to leave.
 
 To know who is behind the current user, such as to show a "Leave impersonation" banner:
 
@@ -133,7 +133,17 @@ laravel.Listen(func(ctx context.Context, e impersonate.TakeImpersonation[models.
 
 The session keeps the impersonator's ID and a signature of their password hash, made with your application key. `Leave` signs the browser out, and returns `impersonate.ErrImpersonatorGone`, when the impersonator was deleted, is hidden by your `auth.Users`, or changed their password meanwhile, rather than leaving the browser signed in as the impersonated user. The leave route then redirects as usual.
 
-Any later `auth.Login` in the same browser ends the impersonation too, as the Laravel package does on its `Login` event, and `auth.Logout` forgets it with the rest of the session.
+Any later `auth.Login` in the same browser ends the impersonation too, as the Laravel package does on its `Login` event, and `auth.Logout` forgets it with the rest of the session. Laravel Go has no login event, so the package tells a login by the new session ID that `auth.Login` gives. `auth.UpdatePassword` gives a new session ID too, but it changes the impersonated user's password hash, which the session also keeps a signature of, so changing the user's password during an impersonation keeps it going. A session ID that your own code renews with `r.Session().Regenerate()` looks like a login, and ends the impersonation.
+
+### Two-factor authentication
+
+With [laravel-google2fa-go](https://github.com/orhan17/laravel-google2fa-go), the middleware would ask an administrator who impersonates a user for that user's code, which they can't know, and if the leave route sat behind it, they couldn't leave either. Skip the check during an impersonation:
+
+```go
+google2fa.New(func(cfg *google2fa.Config) { cfg.Skip = impersonate.IsImpersonating })
+```
+
+Keep the take route behind the two-factor middleware, so only an administrator who passed their own check can start an impersonation.
 
 ## Configuration
 
