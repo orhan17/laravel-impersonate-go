@@ -5,9 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"net/http"
-	"reflect"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
@@ -28,14 +26,14 @@ type Impersonatable interface {
 }
 
 // TakeImpersonation is dispatched after a user starts impersonating another.
-type TakeImpersonation[U any] struct {
+type TakeImpersonation[U auth.Authenticatable] struct {
 	Impersonator *U
 	Impersonated *U
 }
 
 // LeaveImpersonation is dispatched after an impersonator switches back to
 // their own account.
-type LeaveImpersonation[U any] struct {
+type LeaveImpersonation[U auth.Authenticatable] struct {
 	Impersonator *U
 	Impersonated *U
 }
@@ -136,7 +134,7 @@ func ImpersonatorID(r *web.Request) string {
 
 // FindImpersonator returns the user who is impersonating the signed-in user,
 // or nil when there is no impersonation.
-func FindImpersonator[U any](r *web.Request) (*U, error) {
+func FindImpersonator[U auth.Authenticatable](r *web.Request) (*U, error) {
 	s, ok := current(r)
 	if !ok {
 		return nil, nil
@@ -147,7 +145,7 @@ func FindImpersonator[U any](r *web.Request) (*U, error) {
 
 // CanImpersonate reports whether the signed-in user may impersonate others,
 // such as to show an "Impersonate" button. It is false for a guest.
-func CanImpersonate[U any](r *web.Request) bool {
+func CanImpersonate[U auth.Authenticatable](r *web.Request) bool {
 	return auth.ID(r) != "" && canImpersonate(auth.User[U](r))
 }
 
@@ -155,7 +153,7 @@ func CanImpersonate[U any](r *web.Request) bool {
 // someone is signed in, user isn't nil or them, and user may be
 // impersonated. Like the Laravel package's helper, it doesn't ask the
 // signed-in user's CanImpersonate; use CanImpersonate for that.
-func CanBeImpersonated[U any](r *web.Request, user *U) bool {
+func CanBeImpersonated[U auth.Authenticatable](r *web.Request, user *U) bool {
 	id := auth.ID(r)
 
 	return id != "" && user != nil && id != idOf(user) && canBeImpersonated(user)
@@ -172,7 +170,7 @@ func CanBeImpersonated[U any](r *web.Request, user *U) bool {
 // user themselves, and users that the Impersonator and Impersonatable
 // methods rule out, and a nil target. It then dispatches TakeImpersonation,
 // and returns a listener's error after the impersonation started.
-func Take[U any](r *web.Request, target *U) error {
+func Take[U auth.Authenticatable](r *web.Request, target *U) error {
 	impersonator, err := impersonatorOf[U](r)
 	if err != nil {
 		return err
@@ -183,7 +181,7 @@ func Take[U any](r *web.Request, target *U) error {
 
 // impersonatorOf returns the signed-in user, when they may start an
 // impersonation.
-func impersonatorOf[U any](r *web.Request) (*U, error) {
+func impersonatorOf[U auth.Authenticatable](r *web.Request) (*U, error) {
 	if auth.ID(r) == "" {
 		return nil, auth.ErrUnauthenticated
 	}
@@ -198,7 +196,7 @@ func impersonatorOf[U any](r *web.Request) (*U, error) {
 	return impersonator, nil
 }
 
-func take[U any](r *web.Request, impersonator, target *U) error {
+func take[U auth.Authenticatable](r *web.Request, impersonator, target *U) error {
 	if target == nil {
 		return ErrCannotBeImpersonated
 	}
@@ -235,7 +233,7 @@ func take[U any](r *web.Request, impersonator, target *U) error {
 // returns ErrNotImpersonating when there is none, and ErrImpersonatorGone,
 // after signing the browser out, when the impersonator can't come back. It
 // then dispatches LeaveImpersonation.
-func Leave[U any](r *web.Request) error {
+func Leave[U auth.Authenticatable](r *web.Request) error {
 	s, ok := current(r)
 	if !ok {
 		return ErrNotImpersonating
@@ -274,26 +272,17 @@ func canBeImpersonated(user any) bool {
 }
 
 // idOf returns the user's ID as text, as auth.ID does.
-func idOf[U any](user *U) string {
-	return fmt.Sprint(reflect.ValueOf(user).Elem().FieldByName("ID").Interface())
+func idOf[U auth.Authenticatable](user *U) string {
+	return (*user).AuthIdentifier()
 }
 
-// passwordOf returns the user's password hash, from the Password field that
-// auth.Session requires.
-func passwordOf[U any](user *U) string {
-	field := reflect.ValueOf(user).Elem().FieldByName("Password")
-	if field.Kind() == reflect.Pointer {
-		if field.IsNil() {
-			return ""
-		}
-		field = field.Elem()
-	}
-
-	return field.String()
+// passwordOf returns the user's password hash, as auth.Session reads it.
+func passwordOf[U auth.Authenticatable](user *U) string {
+	return (*user).AuthPassword()
 }
 
 // fingerprintOf signs the user's password hash with the application key.
-func fingerprintOf[U any](ctx context.Context, user *U) (string, error) {
+func fingerprintOf[U auth.Authenticatable](ctx context.Context, user *U) (string, error) {
 	encrypter, err := crypt.From(ctx)
 	if err != nil {
 		return "", err
@@ -304,7 +293,7 @@ func fingerprintOf[U any](ctx context.Context, user *U) (string, error) {
 
 // fingerprintMatches reports whether fingerprint signs the user's password
 // hash with the application key or a previous one.
-func fingerprintMatches[U any](ctx context.Context, user *U, fingerprint string) bool {
+func fingerprintMatches[U auth.Authenticatable](ctx context.Context, user *U, fingerprint string) bool {
 	encrypter, err := crypt.From(ctx)
 	if err != nil {
 		return false

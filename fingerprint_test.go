@@ -25,10 +25,7 @@ func TestFingerprintsSurviveAKeyRotation(t *testing.T) {
 		"APP_KEY":           current,
 		"APP_PREVIOUS_KEYS": previous,
 	})).Context()
-	user := &struct {
-		ID       int64
-		Password string
-	}{ID: 1, Password: "hash"}
+	user := &fingerprintUser{password: "hash"}
 
 	fingerprint, err := fingerprintOf(ctx, user)
 	if err != nil {
@@ -45,12 +42,9 @@ func TestFingerprintsSurviveAKeyRotation(t *testing.T) {
 	}
 }
 
-func TestPasswordsMayBePointers(t *testing.T) {
-	hash := "hash"
-	if got := passwordOf(&struct{ Password *string }{&hash}); got != "hash" {
-		t.Errorf("passwordOf() = %q, want %q", got, "hash")
-	}
-	if got := passwordOf(&struct{ Password *string }{}); got != "" {
-		t.Errorf("passwordOf() of a nil password = %q, want it empty", got)
-	}
-}
+// fingerprintUser is a user whose password hash is password.
+type fingerprintUser struct{ password string }
+
+func (u fingerprintUser) AuthIdentifier() string    { return "1" }
+func (u fingerprintUser) AuthPassword() string      { return u.password }
+func (u fingerprintUser) AuthRememberToken() string { return "" }

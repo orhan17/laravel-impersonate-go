@@ -31,14 +31,14 @@ type Config struct {
 
 // UserFinder finds a user by ID. auth.ModelUsers and the application's own
 // auth.Users implement it.
-type UserFinder[U any] interface {
+type UserFinder[U auth.Authenticatable] interface {
 	Find(ctx context.Context, id string) (*U, error)
 }
 
 // Impersonate is the package. Install it with laravel.Options.Packages. The
 // type parameter is the application's user model, the one auth.Session logs
 // in.
-type Impersonate[U any] struct {
+type Impersonate[U auth.Authenticatable] struct {
 	configure []func(cfg *Config)
 	cfg       Config
 	users     UserFinder[U]
@@ -46,7 +46,7 @@ type Impersonate[U any] struct {
 
 // New returns the package. Each configure function changes the settings that
 // the package read from the environment.
-func New[U any](configure ...func(cfg *Config)) *Impersonate[U] {
+func New[U auth.Authenticatable](configure ...func(cfg *Config)) *Impersonate[U] {
 	return &Impersonate[U]{configure: configure, users: auth.ModelUsers[U]{}}
 }
 
@@ -87,7 +87,7 @@ func (i *Impersonate[U]) Config() Config {
 	return i.cfg
 }
 
-func from[U any](ctx context.Context) *Impersonate[U] {
+func from[U auth.Authenticatable](ctx context.Context) *Impersonate[U] {
 	return laravel.ServicesOf[*Impersonate[U]](ctx)
 }
 
@@ -125,4 +125,11 @@ func (i *Impersonate[U]) passwordChanged(r *web.Request, s state) (string, bool)
 	return password, err == nil
 }
 
-var _ laravel.Package = (*Impersonate[struct{}])(nil)
+var _ laravel.Package = (*Impersonate[checkUser])(nil)
+
+// checkUser is a user type for the check above.
+type checkUser struct{}
+
+func (checkUser) AuthIdentifier() string    { return "" }
+func (checkUser) AuthPassword() string      { return "" }
+func (checkUser) AuthRememberToken() string { return "" }

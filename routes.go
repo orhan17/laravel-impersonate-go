@@ -2,6 +2,7 @@ package impersonate
 
 import (
 	"errors"
+	"go.laravel.com/auth"
 	"net/http"
 
 	"go.laravel.com/routing"
@@ -42,12 +43,12 @@ var errProtected error = refusal("impersonators can't open this page")
 // Guests who take are unauthenticated, as with auth.Authenticate. Refusals,
 // such as a user who may not impersonate, answer 403 Forbidden, and an
 // unknown user 404 Not Found.
-func Routes[U any](route *routing.Router) {
+func Routes[U auth.Authenticatable](route *routing.Router) {
 	route.Post("/impersonate/take/{id}", takeRoute[U]).Name("impersonate")
 	route.Post("/impersonate/leave", leaveRoute[U]).Name("impersonate.leave")
 }
 
-func takeRoute[U any](r *web.Request) *web.Response {
+func takeRoute[U auth.Authenticatable](r *web.Request) *web.Response {
 	// The impersonator is checked first, so a user who may not impersonate
 	// can't tell which IDs exist.
 	impersonator, err := impersonatorOf[U](r)
@@ -69,7 +70,7 @@ func takeRoute[U any](r *web.Request) *web.Response {
 	return redirect(r, pkg.cfg.TakeRedirectTo)
 }
 
-func leaveRoute[U any](r *web.Request) *web.Response {
+func leaveRoute[U auth.Authenticatable](r *web.Request) *web.Response {
 	// A gone impersonator is signed out, and goes where everyone leaving
 	// does.
 	if err := Leave[U](r); err != nil && !errors.Is(err, ErrImpersonatorGone) {

@@ -3,6 +3,7 @@ package impersonate_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -32,6 +33,11 @@ type User struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
+
+// AuthIdentifier, AuthPassword and AuthRememberToken implement auth.Authenticatable.
+func (u User) AuthIdentifier() string    { return strconv.FormatInt(u.ID, 10) }
+func (u User) AuthPassword() string      { return u.Password }
+func (u User) AuthRememberToken() string { return "" }
 
 func (u User) CanImpersonate() bool    { return u.Admin }
 func (u User) CanBeImpersonated() bool { return !u.Protected }

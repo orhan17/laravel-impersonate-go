@@ -18,6 +18,8 @@ A port of [lab404/laravel-impersonate](https://github.com/404labfr/laravel-imper
 go get github.com/orhan17/laravel-impersonate-go
 ```
 
+The package needs Laravel Go v0.3.0 or later. Your user model implements `auth.Authenticatable` (`AuthIdentifier`, `AuthPassword` and `AuthRememberToken`), as Laravel Go v0.3.0 asks of every user model; see its [upgrade guide](https://github.com/laravel/go-framework/blob/0.x/docs/upgrade.md).
+
 List the package in `bootstrap/app.go` with your user model, the one `auth.Session` logs in:
 
 ```go
